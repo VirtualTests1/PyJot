@@ -7,6 +7,7 @@ from tkinter import messagebox, filedialog
 import random as rand  # randomly generates exit messages
 from datetime import datetime  # capture system local time and date
 import re  # validates filename when user attempts to save a file
+import os  # for file operations
 
 # System associated libraries
 from sys import exit  # force close when needed
@@ -14,7 +15,7 @@ from sys import exit  # force close when needed
 # Interface main setup
 root = tk.Tk()  # loads new window
 root.title("PyJot")
-root.geometry("600x400")
+root.geometry("700x500")  # Increased window size to prevent UI overlap
 
 # Undo/redo stacks for undoing/redoing actions
 undoStack = []
@@ -58,7 +59,7 @@ language = {
         "file_created": "文件已创建",
         "last_action": "最后操作：",
         "help_title": "帮助",
-        "help_content": "文件输入框（GUI 左上角）用于指定文件路径（如果您的文本文件不在当前目录）。\n\n输入框中的文件名（无需扩展名）将用于保存、打开或创建文件（在当前目录中创建）。\n\n\n注意：\n\n撤销/重做功能正在改进中，可能偶尔会出现问题。",
+        "help_content": "文件输入框（GUI 顶部右侧）用于指定文件路径（如果您的文本文件不在当前目录）。\n\n输入框中的文件名（无需扩展名）将用于保存、打开或创建文件（在当前目录中创建）。\n\n\n注意：\n\n撤销/重做功能正在改进中，可能偶尔会出现问题。",
         "select_file": "选择文件",
         "save_as": "另存为",
         "clear_confirm": "确定要清空所有内容吗？\n未保存的内容将丢失！",
@@ -68,7 +69,12 @@ language = {
         "restore": "恢复",
         "file_type_filter": "支持的文件类型",
         "encoding_error": "编码错误",
-        "encoding_error_msg": "文件编码格式不支持，请确保文件使用UTF-8编码。"
+        "encoding_error_msg": "文件编码格式不支持，请确保文件使用UTF-8编码。",
+        "undo": "撤销",
+        "redo": "重做",
+        "all_files": "所有文件",
+        "current_file": "当前文件：",
+        "no_file": "无"
     },
     "en": {
         "app_title": "PyJot",
@@ -104,7 +110,7 @@ language = {
         "file_created": "File Created",
         "last_action": "Last action performed: ",
         "help_title": "Help has arrived :)",
-        "help_content": "The file entry box (Top Left of the GUI) is where you must specify your file path (if your current text file is in a different directory).\n\nWhatever file is typed in there (no need for file extensions!) will be what is either saved, loaded, or created (with that name in the local directory of this executable).\n\n\nIMPORTANT NOTE:\n\nUndo/redo is being improved and may occasionally have issues.",
+        "help_content": "The file entry box (Top Right of the GUI) is where you must specify your file path (if your current text file is in a different directory).\n\nWhatever file is typed in there (no need for file extensions!) will be what is either saved, loaded, or created (with that name in the local directory of this executable).\n\n\nIMPORTANT NOTE:\n\nUndo/redo is being improved and may occasionally have issues.",
         "select_file": "Select File",
         "save_as": "Save As",
         "clear_confirm": "Are you sure you want to clear all content?\nUnsaved changes will be lost!",
@@ -114,7 +120,12 @@ language = {
         "restore": "Restore",
         "file_type_filter": "Supported file types",
         "encoding_error": "Encoding Error",
-        "encoding_error_msg": "File encoding not supported. Please ensure the file uses UTF-8 encoding."
+        "encoding_error_msg": "File encoding not supported. Please ensure the file uses UTF-8 encoding.",
+        "undo": "Undo",
+        "redo": "Redo",
+        "all_files": "All Files",
+        "current_file": "Current File: ",
+        "no_file": "None"
     }
 }
 
@@ -126,7 +137,7 @@ MainFont = ("Arial", 9)
 TextFont = ("Arial", 9)
 
 # Misc variables
-pyjotver = "PyJot v1.1"  # Current app version
+pyjotver = "PyJot v1.2"  # Current app version
 
 # Global variables
 BgColour = "#ededed"  # Default Light mode background
@@ -171,18 +182,36 @@ def ToggleFileType():
 
 
 def ClearContent():
-    """Clear all content in text widget"""
-    global undoStack, redoStack
+    """Clear all content including path and file info"""
+    global undoStack, redoStack, currentFilename, currentFileType
+    
     if messagebox.askokcancel(get_text("clear"), get_text("clear_confirm")):
-        # Save current state for undo
-        current_text = text_interface.get(1.0, "end-1c")
-        if current_text:
-            undoStack.append(current_text)
-            redoStack.clear()
-            # Save to version history
-            SaveToVersionHistory(current_text)
+        # Save current state for undo (including filename and file type)
+        current_state = {
+            "content": text_interface.get(1.0, "end-1c"),
+            "filename": currentFilename,
+            "filetype": currentFileType
+        }
+        undoStack.append(current_state)
+        redoStack.clear()
+        
+        # Save to version history
+        SaveToVersionHistory(current_state["content"])
+        
         # Clear the text widget
         text_interface.delete("1.0", "end")
+        
+        # Clear filename entry
+        filename_entry.delete(0, tk.END)
+        filename_entry.insert(0, get_text("untitled_file"))
+        
+        # Reset current filename and file type
+        currentFilename = ""
+        currentFileType = "txt"
+        
+        # Update file type button
+        filetype_button.config(text=f"{get_text('file_type')}: {get_text('txt_file')}")
+        
         UpdateStatus(get_text("clear"))
 
 
@@ -233,8 +262,12 @@ def ShowVersionHistory():
             version = versionHistory[index]
             
             # Save current state for undo
-            current_text = text_interface.get(1.0, "end-1c")
-            undoStack.append(current_text)
+            current_state = {
+                "content": text_interface.get(1.0, "end-1c"),
+                "filename": currentFilename,
+                "filetype": currentFileType
+            }
+            undoStack.append(current_state)
             redoStack.clear()
             
             # Restore selected version
@@ -249,36 +282,93 @@ def ShowVersionHistory():
 
 
 # Undo/Redo Functionality
-def Undo(textEntry, textWidget):
+def Undo():
     """
-    Undos last saved stack input from Text widget.
+    Undo last action - supports undoing text changes, clears, etc.
     """
+    global currentFilename, currentFileType
+    
     if undoStack:
         try:
-            print(undoStack, redoStack)
-            redoStack.append(textEntry)  # save current text to later redo if needed
-            textWidget.delete("1.0", "end")  # wipe widget of text
-            textWidget.insert("1.0", undoStack.pop())  # same logic as below
-            print(f"\nEntry undone: {undoStack}")
-            UpdateStatus("Undo")
-        except IndexError:  # Occurs if the stack is empty
+            # Save current state for redo
+            current_state = {
+                "content": text_interface.get(1.0, "end-1c"),
+                "filename": currentFilename,
+                "filetype": currentFileType
+            }
+            redoStack.append(current_state)
+            
+            # Get previous state
+            prev_state = undoStack.pop()
+            
+            # Restore text content
+            text_interface.delete("1.0", "end")
+            text_interface.insert("1.0", prev_state["content"])
+            
+            # Restore filename if available
+            if "filename" in prev_state:
+                currentFilename = prev_state["filename"]
+                filename_entry.delete(0, tk.END)
+                if currentFilename:
+                    filename_entry.insert(0, currentFilename)
+                else:
+                    filename_entry.insert(0, get_text("untitled_file"))
+            
+            # Restore file type if available
+            if "filetype" in prev_state:
+                currentFileType = prev_state["filetype"]
+                filetype_text = get_text("txt_file") if currentFileType == "txt" else get_text("md_file")
+                filetype_button.config(text=f"{get_text('file_type')}: {filetype_text}")
+            
+            print(f"\nUndo performed. Undo stack: {len(undoStack)}, Redo stack: {len(redoStack)}")
+            UpdateStatus(get_text("undo"))
+        except IndexError:
             messagebox.showerror(get_text("undo_failed"), get_text("undo_failed_msg"))
     else:
         messagebox.showerror(get_text("undo_failed"), get_text("undo_failed_msg"))
 
 
-def Redo(textEntry, textWidget):
+def Redo():
     """
-    Redos last saved stack input from Text widget.
+    Redo last undone action.
     """
+    global currentFilename, currentFileType
+    
     if redoStack:
         try:
-            undoStack.append(textEntry)  # save current text to later undo "redone" text
-            textWidget.delete("1.0", "end")  # wipe widget of text
-            textWidget.insert("1.0", redoStack.pop())  # same logic as below
-            print(f"\nEntry redone: {redoStack}")
-            UpdateStatus("Redo")
-        except IndexError:  # Occurs if the stack is empty
+            # Save current state for undo
+            current_state = {
+                "content": text_interface.get(1.0, "end-1c"),
+                "filename": currentFilename,
+                "filetype": currentFileType
+            }
+            undoStack.append(current_state)
+            
+            # Get next state
+            next_state = redoStack.pop()
+            
+            # Restore text content
+            text_interface.delete("1.0", "end")
+            text_interface.insert("1.0", next_state["content"])
+            
+            # Restore filename if available
+            if "filename" in next_state:
+                currentFilename = next_state["filename"]
+                filename_entry.delete(0, tk.END)
+                if currentFilename:
+                    filename_entry.insert(0, currentFilename)
+                else:
+                    filename_entry.insert(0, get_text("untitled_file"))
+            
+            # Restore file type if available
+            if "filetype" in next_state:
+                currentFileType = next_state["filetype"]
+                filetype_text = get_text("txt_file") if currentFileType == "txt" else get_text("md_file")
+                filetype_button.config(text=f"{get_text('file_type')}: {filetype_text}")
+            
+            print(f"\nRedo performed. Undo stack: {len(undoStack)}, Redo stack: {len(redoStack)}")
+            UpdateStatus(get_text("redo"))
+        except IndexError:
             messagebox.showerror(get_text("redo_failed"), get_text("redo_failed_msg"))
     else:
         messagebox.showerror(get_text("redo_failed"), get_text("redo_failed_msg"))
@@ -287,11 +377,22 @@ def Redo(textEntry, textWidget):
 def SaveModifiedText(textEntry):
     """
     Saves previously done action to undoStack to allow undo functionality.
+    Now saves complete state including filename and file type.
     """
-    if textEntry and undoStack and textEntry == undoStack[-1]:
+    global currentFilename, currentFileType
+    
+    # Create state object
+    current_state = {
+        "content": textEntry,
+        "filename": currentFilename,
+        "filetype": currentFileType
+    }
+    
+    # Check if this is the same as the last state
+    if undoStack and undoStack[-1]["content"] == textEntry:
         pass  # Do no modification to undoStack
     else:
-        undoStack.append(textEntry)
+        undoStack.append(current_state)
         # Clear redo stack when new action is performed
         redoStack.clear()
 
@@ -315,15 +416,24 @@ def UpdateStatus(action):
     status = tk.Label(text=f"{get_text('last_action')}{action} @ {TimeOfAction}", 
                       font=MainFont, bg=BgColour, fg=TextColour)
     status.pack()
-    status.place(y=10, x=110)
+    # Adjusted position to prevent overlap
+    status.place(y=45, x=110)
+
+
+def GetFileExtension(filename):
+    """Get file extension from filename, return empty string if no extension"""
+    if '.' in filename:
+        return filename.split('.')[-1].lower()
+    return ""
 
 
 def SaveFile(entry, raw_filename=""):
     """
     Saves text entry to a file using UTF-8 encoding.
     Uses file dialog if no filename provided.
+    Does not force extension - allows user to specify full filename.
     """
-    global currentFilename
+    global currentFilename, currentFileType
     
     # Determine filename
     if not raw_filename or raw_filename == get_text("untitled_file"):
@@ -331,12 +441,10 @@ def SaveFile(entry, raw_filename=""):
         filetypes = [
             (get_text("txt_file"), "*.txt"),
             (get_text("md_file"), "*.md"),
-            (get_text("file_type_filter"), "*.txt;*.md")
+            (get_text("all_files"), "*.*")
         ]
         
-        default_ext = f".{currentFileType}"
         filename = filedialog.asksaveasfilename(
-            defaultextension=default_ext,
             filetypes=filetypes,
             title=get_text("save_as")
         )
@@ -344,17 +452,8 @@ def SaveFile(entry, raw_filename=""):
         if not filename:  # User cancelled
             return
     else:
-        # Use provided filename
-        catch = re.search(r"(.+)(\..+)?$", raw_filename)
-        if catch:
-            base_filename = catch.group(1)
-            # Check if user provided extension
-            if catch.group(2):
-                filename = raw_filename
-            else:
-                filename = f"{base_filename}.{currentFileType}"
-        else:
-            filename = f"{get_text('untitled_file')[:-2]}.{currentFileType}"
+        # Use provided filename as-is (don't force extension)
+        filename = raw_filename
     
     try:
         # Save file with UTF-8 encoding
@@ -362,6 +461,14 @@ def SaveFile(entry, raw_filename=""):
             file.write(entry)
         
         currentFilename = filename
+        
+        # Determine file type from extension
+        ext = GetFileExtension(filename)
+        if ext == "md":
+            currentFileType = "md"
+        else:
+            currentFileType = "txt"
+        
         UpdateStatus(get_text("file_saved"))
         
         # Save to version history
@@ -371,6 +478,10 @@ def SaveFile(entry, raw_filename=""):
         filename_entry.delete(0, tk.END)
         filename_entry.insert(0, filename)
         
+        # Update file type button
+        filetype_text = get_text("txt_file") if currentFileType == "txt" else get_text("md_file")
+        filetype_button.config(text=f"{get_text('file_type')}: {filetype_text}")
+        
     except Exception as e:
         messagebox.showerror("Error", f"Failed to save file: {str(e)}")
 
@@ -379,12 +490,13 @@ def LoadFile():
     """
     Load a file using file dialog with UTF-8 encoding.
     """
-    global currentFilename
+    global currentFilename, currentFileType
     
     filetypes = [
         (get_text("file_type_filter"), "*.txt;*.md"),
         (get_text("txt_file"), "*.txt"),
-        (get_text("md_file"), "*.md")
+        (get_text("md_file"), "*.md"),
+        (get_text("all_files"), "*.*")
     ]
     
     filename = filedialog.askopenfilename(
@@ -397,11 +509,15 @@ def LoadFile():
     
     try:
         # Save current state for undo
-        current_text = text_interface.get(1.0, "end-1c")
-        if current_text:
-            undoStack.append(current_text)
+        current_state = {
+            "content": text_interface.get(1.0, "end-1c"),
+            "filename": currentFilename,
+            "filetype": currentFileType
+        }
+        if current_state["content"] or current_state["filename"]:
+            undoStack.append(current_state)
             redoStack.clear()
-            SaveToVersionHistory(current_text)
+            SaveToVersionHistory(current_state["content"])
         
         # Load file with UTF-8 encoding
         with open(filename, "r", encoding="utf-8") as file:
@@ -411,18 +527,23 @@ def LoadFile():
         text_interface.insert("1.0", fileContent)
         
         currentFilename = filename
+        
+        # Determine file type from extension
+        ext = GetFileExtension(filename)
+        if ext == "md":
+            currentFileType = "md"
+        else:
+            currentFileType = "txt"
+        
         UpdateStatus(get_text("file_loaded"))
         
         # Update filename entry
         filename_entry.delete(0, tk.END)
         filename_entry.insert(0, filename)
         
-        # Determine file type from extension
-        if filename.endswith(".md"):
-            global currentFileType
-            currentFileType = "md"
-        else:
-            currentFileType = "txt"
+        # Update file type button
+        filetype_text = get_text("txt_file") if currentFileType == "txt" else get_text("md_file")
+        filetype_button.config(text=f"{get_text('file_type')}: {filetype_text}")
             
     except FileNotFoundError:
         UpdateStatus(get_text("file_not_found"))
@@ -434,27 +555,31 @@ def LoadFile():
 def NewFile(raw_filename=""):
     """
     Create a new empty file.
+    Does not force extension - allows user to specify full filename.
     """
-    global currentFilename, undoStack, redoStack
+    global currentFilename, currentFileType, undoStack, redoStack
     
-    # Save current state for undo if there's content
-    current_text = text_interface.get(1.0, "end-1c")
-    if current_text:
-        undoStack.append(current_text)
+    # Save current state for undo if there's content or filename
+    current_state = {
+        "content": text_interface.get(1.0, "end-1c"),
+        "filename": currentFilename,
+        "filetype": currentFileType
+    }
+    if current_state["content"] or current_state["filename"]:
+        undoStack.append(current_state)
         redoStack.clear()
-        SaveToVersionHistory(current_text)
+        SaveToVersionHistory(current_state["content"])
     
     # Determine filename
     if not raw_filename or raw_filename == get_text("untitled_file"):
         # Use file dialog
         filetypes = [
             (get_text("txt_file"), "*.txt"),
-            (get_text("md_file"), "*.md")
+            (get_text("md_file"), "*.md"),
+            (get_text("all_files"), "*.*")
         ]
         
-        default_ext = f".{currentFileType}"
         filename = filedialog.asksaveasfilename(
-            defaultextension=default_ext,
             filetypes=filetypes,
             title=get_text("new_file")
         )
@@ -462,17 +587,8 @@ def NewFile(raw_filename=""):
         if not filename:  # User cancelled
             return
     else:
-        # Use provided filename
-        catch = re.search(r"(.+)(\..+)?$", raw_filename)
-        if catch:
-            base_filename = catch.group(1)
-            # Check if user provided extension
-            if catch.group(2):
-                filename = raw_filename
-            else:
-                filename = f"{base_filename}.{currentFileType}"
-        else:
-            filename = f"{get_text('untitled_file')[:-2]}.{currentFileType}"
+        # Use provided filename as-is (don't force extension)
+        filename = raw_filename
     
     try:
         # Create empty file
@@ -480,6 +596,14 @@ def NewFile(raw_filename=""):
             pass
         
         currentFilename = filename
+        
+        # Determine file type from extension
+        ext = GetFileExtension(filename)
+        if ext == "md":
+            currentFileType = "md"
+        else:
+            currentFileType = "txt"
+        
         UpdateStatus(get_text("file_created"))
         
         # Clear text widget
@@ -488,6 +612,10 @@ def NewFile(raw_filename=""):
         # Update filename entry
         filename_entry.delete(0, tk.END)
         filename_entry.insert(0, filename)
+        
+        # Update file type button
+        filetype_text = get_text("txt_file") if currentFileType == "txt" else get_text("md_file")
+        filetype_button.config(text=f"{get_text('file_type')}: {filetype_text}")
         
     except Exception as e:
         messagebox.showerror("Error", f"Failed to create file: {str(e)}")
@@ -500,7 +628,7 @@ def CreateMainUI():
     """
     global text_interface, filename_entry, saveFile_button, loadFile_button, newFile_button
     global help_button, clear_button, version_button, language_button, filetype_button
-    global exit_button, SystemDate
+    global exit_button, SystemDate, undo_button, redo_button
 
     print("Root created.")  # Debug message
 
@@ -519,15 +647,16 @@ def CreateMainUI():
 
     # Binding undo/redo events for later use
     text_interface.bind("<Control-z>", 
-                       lambda event: Undo(text_interface.get(1.0, "end-1c"), text_interface))
+                       lambda event: Undo())
     text_interface.bind("<Control-y>", 
-                       lambda event: Redo(text_interface.get(1.0, "end-1c"), text_interface))
+                       lambda event: Redo())
     text_interface.bind("<<Modified>>", 
                        lambda event: SaveModifiedText(text_interface.get(1.0, "end-1c")))
 
     filename_entry = tk.Entry(root)
 
     # Creating buttons
+    # Top row buttons (save, load, new)
     saveFile_button = tk.Button(root, text=get_text("save_file"), font=MainFont, 
                                 bg=BgColour, fg=TextColour,
                                 command=lambda: SaveFile(text_interface.get(1.0, "end-1c"), filename_entry.get()))
@@ -540,10 +669,20 @@ def CreateMainUI():
                                bg=BgColour, fg=TextColour,
                                command=lambda: NewFile(filename_entry.get()))
     
+    # Second row buttons (undo, redo, clear)
+    undo_button = tk.Button(root, text=get_text("undo"), font=MainFont, 
+                            bg=BgColour, fg=TextColour,
+                            command=Undo)
+    
+    redo_button = tk.Button(root, text=get_text("redo"), font=MainFont, 
+                            bg=BgColour, fg=TextColour,
+                            command=Redo)
+    
     clear_button = tk.Button(root, text=get_text("clear"), font=MainFont, 
                              bg=BgColour, fg=TextColour,
                              command=ClearContent)
     
+    # Third row buttons (version, language, file type)
     version_button = tk.Button(root, text=get_text("version_history"), font=MainFont, 
                                bg=BgColour, fg=TextColour,
                                command=ShowVersionHistory)
@@ -556,6 +695,7 @@ def CreateMainUI():
                                 font=MainFont, bg=BgColour, fg=TextColour,
                                 command=ToggleFileType)
     
+    # Fourth row buttons (help, exit)
     help_button = tk.Button(root, text=get_text("help"), font=MainFont, 
                             bg=BgColour, fg=TextColour,
                             command=lambda: messagebox.showinfo(get_text("help_title"), get_text("help_content")))
@@ -563,8 +703,8 @@ def CreateMainUI():
     exit_button = tk.Button(root, background="#d66363", text=get_text("exit"), 
                            font=MainFont, command=ExitApp)
     
-    # Packing Area
-    text_interface.pack(fill="both", expand=True, padx=(110, 20), pady=(50, 13))
+    # Packing Area - Adjusted to prevent overlap
+    text_interface.pack(fill="both", expand=True, padx=(120, 20), pady=(80, 30))
     text_interface.insert(1.0, f"{pyjotver}: {get_text('get_started')}")
     text_interface.configure(font=TextFont, bg=BgColour, fg=TextColour)
 
@@ -574,19 +714,31 @@ def CreateMainUI():
 
     SystemDate.pack()
     
-    # Place buttons
+    # Place buttons - Rearranged to prevent overlap
+    # Top row (y=10)
     saveFile_button.place(x=10, y=10, width=80)
-    loadFile_button.place(x=10, y=50, width=80)
-    newFile_button.place(x=10, y=90, width=80)
-    clear_button.place(x=10, y=130, width=80)
-    version_button.place(x=10, y=170, width=80)
-    language_button.place(x=10, y=210, width=80)
-    filetype_button.place(x=10, y=250, width=80)
-    help_button.place(x=10, y=290, width=80)
-    exit_button.place(x=10, y=330, width=80)
+    loadFile_button.place(x=100, y=10, width=80)
+    newFile_button.place(x=190, y=10, width=80)
     
-    filename_entry.place(x=450, y=10, width=130)
-    SystemDate.place(x=10, y=370)
+    # Second row (y=45)
+    undo_button.place(x=10, y=45, width=80)
+    redo_button.place(x=100, y=45, width=80)
+    clear_button.place(x=190, y=45, width=80)
+    
+    # Third row (y=80)
+    version_button.place(x=10, y=80, width=80)
+    language_button.place(x=100, y=80, width=80)
+    filetype_button.place(x=190, y=80, width=80)
+    
+    # Fourth row (y=115)
+    help_button.place(x=10, y=115, width=80)
+    exit_button.place(x=100, y=115, width=80)
+    
+    # Filename entry - moved to top right with more space
+    filename_entry.place(x=400, y=10, width=280, height=30)
+    
+    # Date at bottom left
+    SystemDate.place(x=10, y=470)
     
     # Update status
     UpdateStatus("App Started")
@@ -597,6 +749,7 @@ def RefreshUI():
     global saveFile_button, loadFile_button, newFile_button, clear_button
     global version_button, language_button, filetype_button, help_button
     global exit_button, SystemDate, text_interface, filename_entry
+    global undo_button, redo_button
     
     # Update window title
     root.title(get_text("app_title"))
@@ -605,6 +758,8 @@ def RefreshUI():
     saveFile_button.config(text=get_text("save_file"))
     loadFile_button.config(text=get_text("load_file"))
     newFile_button.config(text=get_text("new_file"))
+    undo_button.config(text=get_text("undo"))
+    redo_button.config(text=get_text("redo"))
     clear_button.config(text=get_text("clear"))
     version_button.config(text=get_text("version_history"))
     language_button.config(text=f"{get_text('language')}: {get_text('chinese') if currentLanguage == 'zh' else get_text('english')}")
