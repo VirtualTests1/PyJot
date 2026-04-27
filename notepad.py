@@ -15,7 +15,8 @@ from sys import exit  # force close when needed
 # Interface main setup
 root = tk.Tk()  # loads new window
 root.title("PyJot")
-root.geometry("700x500")  # Increased window size to prevent UI overlap
+root.geometry("800x600")  # Increased window size for better layout
+root.minsize(700, 500)  # Set minimum window size
 
 # Undo/redo stacks for undoing/redoing actions
 undoStack = []
@@ -59,7 +60,7 @@ language = {
         "file_created": "文件已创建",
         "last_action": "最后操作：",
         "help_title": "帮助",
-        "help_content": "文件输入框（GUI 顶部右侧）用于指定文件路径（如果您的文本文件不在当前目录）。\n\n输入框中的文件名（无需扩展名）将用于保存、打开或创建文件（在当前目录中创建）。\n\n\n注意：\n\n撤销/重做功能正在改进中，可能偶尔会出现问题。",
+        "help_content": "文件输入框（GUI 顶部右侧）用于指定文件路径（如果您的文本文件不在当前目录）。\n\n输入框中的文件名（无需扩展名）将用于保存、打开或创建文件（在当前目录中创建）。\n\n\n快捷键：\n- Ctrl+Z：撤销\n- Ctrl+Y：重做",
         "select_file": "选择文件",
         "save_as": "另存为",
         "clear_confirm": "确定要清空所有内容吗？\n未保存的内容将丢失！",
@@ -74,7 +75,9 @@ language = {
         "redo": "重做",
         "all_files": "所有文件",
         "current_file": "当前文件：",
-        "no_file": "无"
+        "no_file": "无",
+        "file_name_label": "文件名：",
+        "status_label": "状态："
     },
     "en": {
         "app_title": "PyJot",
@@ -108,9 +111,9 @@ language = {
         "file_not_found": "File Couldn't Be Found",
         "file_not_found_msg": "The file you requested doesn't exist or has an incorrect path. Try again.",
         "file_created": "File Created",
-        "last_action": "Last action performed: ",
+        "last_action": "Last action: ",
         "help_title": "Help has arrived :)",
-        "help_content": "The file entry box (Top Right of the GUI) is where you must specify your file path (if your current text file is in a different directory).\n\nWhatever file is typed in there (no need for file extensions!) will be what is either saved, loaded, or created (with that name in the local directory of this executable).\n\n\nIMPORTANT NOTE:\n\nUndo/redo is being improved and may occasionally have issues.",
+        "help_content": "The file entry box (Top Right of the GUI) is where you must specify your file path (if your current text file is in a different directory).\n\nWhatever file is typed in there (no need for file extensions!) will be what is either saved, loaded, or created (with that name in the local directory of this executable).\n\n\nShortcuts:\n- Ctrl+Z: Undo\n- Ctrl+Y: Redo",
         "select_file": "Select File",
         "save_as": "Save As",
         "clear_confirm": "Are you sure you want to clear all content?\nUnsaved changes will be lost!",
@@ -125,7 +128,9 @@ language = {
         "redo": "Redo",
         "all_files": "All Files",
         "current_file": "Current File: ",
-        "no_file": "None"
+        "no_file": "None",
+        "file_name_label": "File Name: ",
+        "status_label": "Status: "
     }
 }
 
@@ -134,15 +139,25 @@ currentFileType = "txt"  # Default txt file
 
 # Visual variables (fonts)
 MainFont = ("Arial", 9)
-TextFont = ("Arial", 9)
+TextFont = ("Arial", 10)
+ButtonFont = ("Arial", 9)
 
 # Misc variables
-pyjotver = "PyJot v1.2"  # Current app version
+pyjotver = "PyJot v1.3"  # Current app version
 
 # Global variables
-BgColour = "#ededed"  # Default Light mode background
-TextColour = "#36393e"  # Default Light mode text
+BgColour = "#f5f5f5"  # Light gray background
+TextColour = "#333333"  # Dark text
+ButtonBg = "#e0e0e0"  # Button background
+ButtonFg = "#333333"  # Button text
+HighlightBg = "#4a90d9"  # Highlight color for important buttons
+HighlightFg = "#ffffff"  # Highlight text color
 currentFilename = ""  # Current opened file path
+
+# UI Components (will be created later)
+status_label = None
+filename_entry = None
+text_interface = None
 
 
 def get_text(key):
@@ -239,15 +254,19 @@ def ShowVersionHistory():
     # Create version history window
     history_window = tk.Toplevel(root)
     history_window.title(get_text("version_history_title"))
-    history_window.geometry("400x300")
+    history_window.geometry("450x350")
     history_window.configure(bg=BgColour)
+    history_window.transient(root)  # Set to be on top of main window
+    history_window.grab_set()  # Make it modal
     
     # Label
     label = tk.Label(history_window, text=get_text("select_version"), font=MainFont, bg=BgColour, fg=TextColour)
     label.pack(pady=10)
     
     # Listbox for versions
-    listbox = tk.Listbox(history_window, font=MainFont, bg=BgColour, fg=TextColour)
+    listbox = tk.Listbox(history_window, font=MainFont, bg="#ffffff", fg=TextColour, 
+                         selectbackground=HighlightBg, selectforeground=HighlightFg,
+                         height=10)
     listbox.pack(fill="both", expand=True, padx=20, pady=10)
     
     # Populate listbox
@@ -276,9 +295,19 @@ def ShowVersionHistory():
             UpdateStatus(f"{get_text('restore')}: {version['timestamp']}")
             history_window.destroy()
     
-    restore_button = tk.Button(history_window, text=get_text("restore"), font=MainFont, 
-                               bg=BgColour, fg=TextColour, command=RestoreVersion)
-    restore_button.pack(pady=10)
+    # Button frame
+    button_frame = tk.Frame(history_window, bg=BgColour)
+    button_frame.pack(pady=10)
+    
+    restore_button = tk.Button(button_frame, text=get_text("restore"), font=ButtonFont, 
+                               bg=HighlightBg, fg=HighlightFg, command=RestoreVersion,
+                               padx=20, pady=5)
+    restore_button.pack(side=tk.LEFT, padx=5)
+    
+    cancel_button = tk.Button(button_frame, text=get_text("exit"), font=ButtonFont, 
+                              bg=ButtonBg, fg=ButtonFg, command=history_window.destroy,
+                              padx=20, pady=5)
+    cancel_button.pack(side=tk.LEFT, padx=5)
 
 
 # Undo/Redo Functionality
@@ -408,16 +437,19 @@ def SpellCheck(textEntry):
 # File/App functionality
 def UpdateStatus(action):
     """
-    Record last action performed by user onscreen. Empty on startup.
+    Update status label with last action performed.
     """
+    global status_label
     Time = datetime.now()
     TimeOfAction = Time.strftime("%H:%M:%S")
-
-    status = tk.Label(text=f"{get_text('last_action')}{action} @ {TimeOfAction}", 
-                      font=MainFont, bg=BgColour, fg=TextColour)
-    status.pack()
-    # Adjusted position to prevent overlap
-    status.place(y=45, x=110)
+    
+    status_text = f"{get_text('last_action')}{action} @ {TimeOfAction}"
+    if status_label:
+        status_label.config(text=status_text)
+    else:
+        # Create status label if it doesn't exist
+        status_label = tk.Label(text=status_text, font=MainFont, bg=BgColour, fg=TextColour)
+        status_label.pack()
 
 
 def GetFileExtension(filename):
@@ -625,10 +657,11 @@ def NewFile(raw_filename=""):
 def CreateMainUI():
     """
     Creates and places all onscreen widgets on root startup.
+    Uses a clean, organized layout with frames to prevent overlap.
     """
     global text_interface, filename_entry, saveFile_button, loadFile_button, newFile_button
     global help_button, clear_button, version_button, language_button, filetype_button
-    global exit_button, SystemDate, undo_button, redo_button
+    global exit_button, undo_button, redo_button, status_label
 
     print("Root created.")  # Debug message
 
@@ -638,13 +671,163 @@ def CreateMainUI():
     # Set background
     root.configure(bg=BgColour)
     
-    # Misc/Pretty things
-    SystemDate = tk.Label(root, text=datetime.today().strftime("%Y-%m-%d"), 
-                          font=MainFont, bg=BgColour, fg=TextColour)
+    # Configure grid weights for resizing
+    root.grid_rowconfigure(1, weight=1)  # Text area row should expand
+    root.grid_columnconfigure(1, weight=1)  # Text area column should expand
     
-    # Creating text entries
-    text_interface = tk.Text(root, wrap="word")  # Wrap allows word wrapping inside Text widget
-
+    # === Top Frame (for title, filename, and status) ===
+    top_frame = tk.Frame(root, bg=BgColour, padx=10, pady=10)
+    top_frame.grid(row=0, column=0, columnspan=2, sticky="ew")
+    
+    # Title
+    title_label = tk.Label(top_frame, text=pyjotver, font=("Arial", 14, "bold"), 
+                           bg=BgColour, fg=HighlightBg)
+    title_label.pack(side=tk.LEFT, padx=10)
+    
+    # Filename label and entry
+    filename_label = tk.Label(top_frame, text=get_text("file_name_label"), font=MainFont, 
+                              bg=BgColour, fg=TextColour)
+    filename_label.pack(side=tk.LEFT, padx=(20, 5))
+    
+    global filename_entry
+    filename_entry = tk.Entry(top_frame, font=TextFont, bg="#ffffff", fg=TextColour, 
+                              relief=tk.SOLID, borderwidth=1)
+    filename_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5)
+    filename_entry.insert(0, get_text("untitled_file"))
+    
+    # === Left Frame (for buttons) ===
+    left_frame = tk.Frame(root, bg=BgColour, padx=10, pady=10)
+    left_frame.grid(row=1, column=0, sticky="ns")
+    
+    # Button styling
+    button_style = {
+        "font": ButtonFont,
+        "bg": ButtonBg,
+        "fg": ButtonFg,
+        "relief": tk.RAISED,
+        "borderwidth": 1,
+        "padx": 10,
+        "pady": 5,
+        "width": 12
+    }
+    
+    highlight_style = {
+        "font": ButtonFont,
+        "bg": HighlightBg,
+        "fg": HighlightFg,
+        "relief": tk.RAISED,
+        "borderwidth": 1,
+        "padx": 10,
+        "pady": 5,
+        "width": 12
+    }
+    
+    danger_style = {
+        "font": ButtonFont,
+        "bg": "#d9534f",
+        "fg": "#ffffff",
+        "relief": tk.RAISED,
+        "borderwidth": 1,
+        "padx": 10,
+        "pady": 5,
+        "width": 12
+    }
+    
+    # File operations buttons (highlighted)
+    file_frame = tk.LabelFrame(left_frame, text="文件操作", font=ButtonFont, 
+                                bg=BgColour, fg=TextColour, padx=5, pady=5)
+    file_frame.pack(fill=tk.X, pady=5)
+    
+    saveFile_button = tk.Button(file_frame, text=get_text("save_file"), **highlight_style,
+                                command=lambda: SaveFile(text_interface.get(1.0, "end-1c"), filename_entry.get()))
+    saveFile_button.pack(fill=tk.X, pady=2)
+    
+    loadFile_button = tk.Button(file_frame, text=get_text("load_file"), **highlight_style,
+                                command=LoadFile)
+    loadFile_button.pack(fill=tk.X, pady=2)
+    
+    newFile_button = tk.Button(file_frame, text=get_text("new_file"), **highlight_style,
+                               command=lambda: NewFile(filename_entry.get()))
+    newFile_button.pack(fill=tk.X, pady=2)
+    
+    # Edit operations buttons
+    edit_frame = tk.LabelFrame(left_frame, text="编辑操作", font=ButtonFont, 
+                               bg=BgColour, fg=TextColour, padx=5, pady=5)
+    edit_frame.pack(fill=tk.X, pady=5)
+    
+    undo_button = tk.Button(edit_frame, text=get_text("undo"), **button_style,
+                            command=Undo)
+    undo_button.pack(fill=tk.X, pady=2)
+    
+    redo_button = tk.Button(edit_frame, text=get_text("redo"), **button_style,
+                            command=Redo)
+    redo_button.pack(fill=tk.X, pady=2)
+    
+    clear_button = tk.Button(edit_frame, text=get_text("clear"), **danger_style,
+                             command=ClearContent)
+    clear_button.pack(fill=tk.X, pady=2)
+    
+    # Settings buttons
+    settings_frame = tk.LabelFrame(left_frame, text="设置", font=ButtonFont, 
+                                    bg=BgColour, fg=TextColour, padx=5, pady=5)
+    settings_frame.pack(fill=tk.X, pady=5)
+    
+    version_button = tk.Button(settings_frame, text=get_text("version_history"), **button_style,
+                               command=ShowVersionHistory)
+    version_button.pack(fill=tk.X, pady=2)
+    
+    language_button = tk.Button(settings_frame, text=f"{get_text('language')}: {get_text('chinese') if currentLanguage == 'zh' else get_text('english')}", 
+                                **button_style,
+                                command=ToggleLanguage)
+    language_button.pack(fill=tk.X, pady=2)
+    
+    filetype_button = tk.Button(settings_frame, text=f"{get_text('file_type')}: {get_text('txt_file') if currentFileType == 'txt' else get_text('md_file')}", 
+                                **button_style,
+                                command=ToggleFileType)
+    filetype_button.pack(fill=tk.X, pady=2)
+    
+    # Help and Exit buttons
+    help_exit_frame = tk.Frame(left_frame, bg=BgColour)
+    help_exit_frame.pack(fill=tk.X, pady=10)
+    
+    help_button = tk.Button(help_exit_frame, text=get_text("help"), **button_style,
+                            command=lambda: messagebox.showinfo(get_text("help_title"), get_text("help_content")))
+    help_button.pack(fill=tk.X, pady=2)
+    
+    exit_button = tk.Button(help_exit_frame, text=get_text("exit"), **danger_style,
+                           command=ExitApp)
+    exit_button.pack(fill=tk.X, pady=2)
+    
+    # === Center Frame (for text area) ===
+    center_frame = tk.Frame(root, bg=BgColour, padx=10, pady=10)
+    center_frame.grid(row=1, column=1, sticky="nsew")
+    
+    # Configure grid for center frame
+    center_frame.grid_rowconfigure(0, weight=1)
+    center_frame.grid_columnconfigure(0, weight=1)
+    
+    # Create text widget with scrollbar
+    text_frame = tk.Frame(center_frame, bg=BgColour)
+    text_frame.grid(row=0, column=0, sticky="nsew")
+    
+    # Scrollbar
+    scrollbar = tk.Scrollbar(text_frame)
+    scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+    
+    text_interface = tk.Text(text_frame, wrap=tk.WORD, font=TextFont, 
+                              bg="#ffffff", fg=TextColour, 
+                              insertbackground=TextColour,
+                              selectbackground=HighlightBg,
+                              selectforeground=HighlightFg,
+                              yscrollcommand=scrollbar.set,
+                              relief=tk.SOLID, borderwidth=1)
+    text_interface.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+    
+    scrollbar.config(command=text_interface.yview)
+    
+    # Insert welcome text
+    text_interface.insert(tk.END, f"{pyjotver}: {get_text('get_started')}\n")
+    
     # Binding undo/redo events for later use
     text_interface.bind("<Control-z>", 
                        lambda event: Undo())
@@ -652,93 +835,20 @@ def CreateMainUI():
                        lambda event: Redo())
     text_interface.bind("<<Modified>>", 
                        lambda event: SaveModifiedText(text_interface.get(1.0, "end-1c")))
-
-    filename_entry = tk.Entry(root)
-
-    # Creating buttons
-    # Top row buttons (save, load, new)
-    saveFile_button = tk.Button(root, text=get_text("save_file"), font=MainFont, 
-                                bg=BgColour, fg=TextColour,
-                                command=lambda: SaveFile(text_interface.get(1.0, "end-1c"), filename_entry.get()))
     
-    loadFile_button = tk.Button(root, text=get_text("load_file"), font=MainFont, 
-                                bg=BgColour, fg=TextColour,
-                                command=LoadFile)
+    # === Bottom Frame (for status bar) ===
+    bottom_frame = tk.Frame(root, bg="#e0e0e0", padx=10, pady=5)
+    bottom_frame.grid(row=2, column=0, columnspan=2, sticky="ew")
     
-    newFile_button = tk.Button(root, text=get_text("new_file"), font=MainFont, 
-                               bg=BgColour, fg=TextColour,
-                               command=lambda: NewFile(filename_entry.get()))
+    # Status label
+    status_label = tk.Label(bottom_frame, text="", font=MainFont, 
+                            bg="#e0e0e0", fg=TextColour, anchor=tk.W)
+    status_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
     
-    # Second row buttons (undo, redo, clear)
-    undo_button = tk.Button(root, text=get_text("undo"), font=MainFont, 
-                            bg=BgColour, fg=TextColour,
-                            command=Undo)
-    
-    redo_button = tk.Button(root, text=get_text("redo"), font=MainFont, 
-                            bg=BgColour, fg=TextColour,
-                            command=Redo)
-    
-    clear_button = tk.Button(root, text=get_text("clear"), font=MainFont, 
-                             bg=BgColour, fg=TextColour,
-                             command=ClearContent)
-    
-    # Third row buttons (version, language, file type)
-    version_button = tk.Button(root, text=get_text("version_history"), font=MainFont, 
-                               bg=BgColour, fg=TextColour,
-                               command=ShowVersionHistory)
-    
-    language_button = tk.Button(root, text=f"{get_text('language')}: {get_text('chinese') if currentLanguage == 'zh' else get_text('english')}", 
-                                font=MainFont, bg=BgColour, fg=TextColour,
-                                command=ToggleLanguage)
-    
-    filetype_button = tk.Button(root, text=f"{get_text('file_type')}: {get_text('txt_file') if currentFileType == 'txt' else get_text('md_file')}", 
-                                font=MainFont, bg=BgColour, fg=TextColour,
-                                command=ToggleFileType)
-    
-    # Fourth row buttons (help, exit)
-    help_button = tk.Button(root, text=get_text("help"), font=MainFont, 
-                            bg=BgColour, fg=TextColour,
-                            command=lambda: messagebox.showinfo(get_text("help_title"), get_text("help_content")))
-    
-    exit_button = tk.Button(root, background="#d66363", text=get_text("exit"), 
-                           font=MainFont, command=ExitApp)
-    
-    # Packing Area - Adjusted to prevent overlap
-    text_interface.pack(fill="both", expand=True, padx=(120, 20), pady=(80, 30))
-    text_interface.insert(1.0, f"{pyjotver}: {get_text('get_started')}")
-    text_interface.configure(font=TextFont, bg=BgColour, fg=TextColour)
-
-    filename_entry.pack()
-    filename_entry.insert(0, get_text("untitled_file"))
-    filename_entry.configure(font=TextFont, bg=BgColour, fg=TextColour)
-
-    SystemDate.pack()
-    
-    # Place buttons - Rearranged to prevent overlap
-    # Top row (y=10)
-    saveFile_button.place(x=10, y=10, width=80)
-    loadFile_button.place(x=100, y=10, width=80)
-    newFile_button.place(x=190, y=10, width=80)
-    
-    # Second row (y=45)
-    undo_button.place(x=10, y=45, width=80)
-    redo_button.place(x=100, y=45, width=80)
-    clear_button.place(x=190, y=45, width=80)
-    
-    # Third row (y=80)
-    version_button.place(x=10, y=80, width=80)
-    language_button.place(x=100, y=80, width=80)
-    filetype_button.place(x=190, y=80, width=80)
-    
-    # Fourth row (y=115)
-    help_button.place(x=10, y=115, width=80)
-    exit_button.place(x=100, y=115, width=80)
-    
-    # Filename entry - moved to top right with more space
-    filename_entry.place(x=400, y=10, width=280, height=30)
-    
-    # Date at bottom left
-    SystemDate.place(x=10, y=470)
+    # Date label
+    date_label = tk.Label(bottom_frame, text=datetime.today().strftime("%Y-%m-%d"), 
+                          font=MainFont, bg="#e0e0e0", fg=TextColour)
+    date_label.pack(side=tk.RIGHT)
     
     # Update status
     UpdateStatus("App Started")
@@ -748,8 +858,8 @@ def RefreshUI():
     """Refresh UI after language or file type change"""
     global saveFile_button, loadFile_button, newFile_button, clear_button
     global version_button, language_button, filetype_button, help_button
-    global exit_button, SystemDate, text_interface, filename_entry
-    global undo_button, redo_button
+    global exit_button, text_interface, filename_entry
+    global undo_button, redo_button, status_label
     
     # Update window title
     root.title(get_text("app_title"))
@@ -767,8 +877,11 @@ def RefreshUI():
     help_button.config(text=get_text("help"))
     exit_button.config(text=get_text("exit"))
     
-    # Update date
-    SystemDate.config(text=datetime.today().strftime("%Y-%m-%d"))
+    # Update filename entry if it's the default
+    if filename_entry.get() == language["zh"]["untitled_file"] or \
+       filename_entry.get() == language["en"]["untitled_file"]:
+        filename_entry.delete(0, tk.END)
+        filename_entry.insert(0, get_text("untitled_file"))
     
     # Update status
     UpdateStatus("UI Refreshed")
